@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Food share</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;background:#fff7ec;color:#2b2118;font:16px/1.5 system-ui,sans-serif}
+header{background:linear-gradient(135deg,#ff7a3d,#e83e6b);color:#fff;text-align:center;padding:40px 16px 72px}
+header h1{margin:0;font-size:2.6rem}
+header p{margin:6px 0 0}
+main{max-width:640px;margin:-44px auto 32px;padding:0 16px}
+#auth,#app form{background:#fff;padding:20px;border-radius:18px;box-shadow:0 10px 30px #7a2e0e22}
+input,button,select{width:100%;font:inherit;padding:12px;margin-bottom:10px;border-radius:10px;border:2px solid #f0dccb}
+button{background:#d9480f;border-color:#d9480f;color:#fff;font-weight:700;cursor:pointer}
+button:hover{filter:brightness(1.1)}
+#signup{background:#fff;color:#d9480f}
+#msg:not(:empty){background:#fff3bf;padding:12px;border-radius:10px;font-weight:600}
+ul{padding:0}
+li{list-style:none;background:#fff;border-radius:16px;padding:16px;margin-bottom:12px;border-left:8px solid #2b8a3e;box-shadow:0 6px 18px #7a2e0e18;overflow-wrap:anywhere}
+li.urgent{border-left-color:#e03131}
+li h3{margin:0}
+li p{margin:4px 0 10px}
+li button{margin:0}
+.check input{width:auto;margin-right:8px}
+.check{display:block;margin-bottom:10px}
+li img{width:100%;height:200px;object-fit:cover;border-radius:10px;margin-bottom:8px}
+#logout{width:auto;float:right;background:#fff;color:#d9480f}
+#app form,#app h2{clear:both}
+.map{display:block;margin:0 0 10px;color:#1864ab;font-weight:700}
+summary{cursor:pointer;font-weight:700;margin-bottom:8px}
+iframe{width:100%;height:260px;border:0;border-radius:10px;margin-bottom:8px}
+li button{margin-bottom:8px}
+dialog{width:100%;height:100%;max-width:100%;max-height:100%;margin:0;padding:0;border:0}
+dialog[open]{display:flex;flex-direction:column}
+.bar{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:12px;background:#d9480f;color:#fff}
+.bar button{width:auto;margin:0;background:#fff;color:#d9480f;white-space:nowrap}
+#bigMap{flex:1;height:auto;margin:0;border-radius:0}
+#start{width:auto;margin:0 12px 12px;background:#2b8a3e;border-color:#2b8a3e}
+#routeMsg{margin:8px 12px}
+#liveMap{flex:1;min-height:200px}
+#cancel{width:auto;margin:0 12px 12px;background:#e03131;border-color:#e03131}
+#start[hidden],#cancel[hidden]{display:none}
+.rider{transition:transform 1s linear}
+.leaflet-marker-icon span{display:block;font-size:34px;line-height:40px;text-align:center}
+.rider span{animation:hop .6s ease-in-out infinite alternate}
+@keyframes hop{to{transform:translateY(-8px)}}
+</style>
+</head>
+<body>
+<header>
+<h1>🍲 Food share</h1>
+<p>Welcome! Good food should reach people, not the bin.</p>
+</header>
+<main>
+<p id="msg" role="status"></p>
+
+<div id="auth">
+  <input id="email" type="email" placeholder="Email">
+  <input id="pass" type="password" placeholder="Password (6+ characters)">
+  <button id="login">Log in</button>
+  <button id="signup">Sign up</button>
+</div>
+
+<div id="app" hidden>
+<button id="logout" type="button">Log out</button>
+<form onsubmit="return false">
+  <select id="delivery" aria-label="Pickup or delivery"><option value="">NGO picks up</option><option value="yes">I can deliver</option></select>
+  <input id="food" placeholder="Food, e.g. 20 plates of rice">
+  <input id="place" placeholder="Pickup place">
+  <label>Cooked at <input id="cooked" type="datetime-local"></label>
+  <select id="diet" aria-label="Veg or non-veg"><option value="">Veg or non-veg?</option><option>Veg</option><option>Non-veg</option></select>
+  <label>Food photo (optional) <input id="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
+  <input id="allergens" placeholder="Allergens, e.g. nuts, milk (or none)">
+  <label class="check"><input id="fresh" type="checkbox"> I confirm this food is fresh and stored safely</label>
+  <label>Must be collected or delivered by <input id="time" type="datetime-local"></label>
+  <button id="post" type="button">Post food</button>
+</form>
+  <h2>Available now</h2>
+  <ul id="list"></ul>
+  <h2>Claimed food</h2>
+  <ul id="mine"></ul>
+</div>
+</main>
+<dialog id="mapView" aria-labelledby="mapTitle">
+  <div class="bar"><strong id="mapTitle"></strong><button id="closeMap" type="button">✕ Back</button></div>
+  <div id="liveMap"></div>
+  <p id="routeMsg" role="status"></p>
+  <button id="start" type="button">▶ Start</button>
+  <button id="cancel" type="button" hidden>✕ Cancel</button>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="config.js"></script>
+<script>
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = id => document.getElementById(id);
+const say = text => $('msg').textContent = text;
+let role = null;
+let home = null; // registered address from Supabase
+
+$('signup').onclick = async () => {
+  const { error } = await db.auth.signUp({ email: $('email').value, password: $('pass').value });
+  say(error ? error.message : 'Account created. Check your email if asked, then log in.');
+};
+$('login').onclick = async () => {
+  const { error } = await db.auth.signInWithPassword({ email: $('email').value, password: $('pass').value });
+  if (error) return say(error.message);
+  say('');
+  $('auth').hidden = true;
+  $('app').hidden = false;
+  const { data: me } = await db.from('profiles').select('role, address').maybeSingle();
+  role = me?.role;
+  home = me?.address;
+  document.querySelector('#app form').hidden = role !== 'donor';
+  if (!role) say('Your account is waiting for approval.');
+  document.querySelector('main').style.marginTop = '20px';
+  load();
+  db.channel('food').on('postgres_changes',
+    { event: '*', schema: 'public', table: 'donations' }, load).subscribe();
+};
+$('post').onclick = async () => {
+  if (!$('time').value || !$('cooked').value || !$('diet').value) return say('Fill in cooked time, veg or non-veg and pickup time.');
+  if ($('delivery').value !== 'yes' && $('place').value.trim().length < 2) return say('Add the pickup place.');
+  if (!$('fresh').checked) return say('Please confirm the food is fresh.');
+  const cooked = new Date($('cooked').value), until = new Date($('time').value);
+  if (cooked > Date.now()) return say('Cooked time cannot be in the future.');
+  if (until <= Date.now()) return say('Pickup time must be in the future.');
+  if (until - cooked > 4 * 3600000) return say('Pickup must be within 4 hours of cooking.');
+  const file = $('photo').files[0];
+  if (file && file.size > 5 * 1024 * 1024) return say('Photo must be under 5 MB.');
+  $('post').disabled = true;
+  let photo_path = null;
+  if (file) {
+    say('Uploading photo...');
+    const { data: { user } } = await db.auth.getUser();
+    photo_path = `${user.id}/${Date.now()}.${file.type.split('/')[1]}`;
+    const upload = await db.storage.from('food-photos').upload(photo_path, file);
+    if (upload.error) {
+      $('post').disabled = false;
+      return say(upload.error.message);
+    }
+  }
+  const { error } = await db.from('donations').insert({
+    photo_path,
+    delivery: $('delivery').value === 'yes',
+    food: $('food').value, place: $('delivery').value === 'yes' ? 'Delivered by donor' : $('place').value.trim(),
+    pickup_by: until.toISOString(), cooked_at: cooked.toISOString(),
+    diet: $('diet').value, allergens: $('allergens').value.trim() || 'Not stated'
+  });
+  $('post').disabled = false;
+  say(error ? error.message : 'Posted!');
+  if (!error) document.querySelector('#app form').reset();
+  load();
+};
+
+async function load() {
+  loadMine();
+  const { data, error } = await db.from('donations').select()
+    .is('claimed_by', null).gt('pickup_by', new Date().toISOString()).order('pickup_by');
+  if (error) return say(error.message);
+  $('list').textContent = '';
+  if (!data.length) $('list').textContent = 'No food posted right now.';
+  for (const d of data) {
+    const li = document.createElement('li');
+    const title = document.createElement('h3');
+    title.textContent = d.food;
+    const info = document.createElement('p');
+    info.textContent = '📍 ' + d.place;
+    if (d.cooked_at) info.textContent += ` · ${d.diet} · Cooked ${new Date(d.cooked_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · Allergens: ${d.allergens}`;
+    if (d.delivery) info.textContent = info.textContent.replace('📍 ' + d.place, '🚚 Donor will deliver');
+    else info.textContent += ' · 🚶 NGO picks up';
+    const left = document.createElement('p');
+    left.dataset.until = d.pickup_by;
+    const b = document.createElement('button');
+    b.textContent = 'Claim';
+    b.className = 'claim';
+    b.onclick = () => claim(d.id);
+    li.append(title, info, left);
+    if (role === 'ngo' && !d.delivery) li.append(mapBox(d.place), fullMapButton(d.place));
+    if (d.photo_path) {
+      const img = document.createElement('img');
+      img.src = db.storage.from('food-photos').getPublicUrl(d.photo_path).data.publicUrl;
+      img.alt = d.food;
+      li.prepend(img);
+    }
+    if (role === 'ngo') li.append(b);
+    $('list').append(li);
+  }
+  tick();
+}
+// food I donated or claimed, with its pickup code
+async function loadMine() {
+  const { data: { user } } = await db.auth.getUser();
+  const { data, error } = await db.from('donations').select('*, pickup_codes(code, deliver_to)')
+    .not('claimed_by', 'is', null)
+    .or(`donor_id.eq.${user.id},claimed_by.eq.${user.id}`)
+    .order('id', { ascending: false }).limit(10);
+  if (error) return say(error.message);
+  $('mine').textContent = data.length ? '' : 'Nothing claimed yet.';
+  for (const d of data) {
+    const li = document.createElement('li');
+    const title = document.createElement('h3');
+    title.textContent = d.food;
+    const info = document.createElement('p');
+    info.textContent = '📍 ' + d.place;
+    const code = document.createElement('p');
+    const row = [].concat(d.pickup_codes)[0];
+    const donor = d.donor_id === user.id;
+    let note = donor ? 'ask the collector for this code' : 'show this to the donor';
+    if (d.delivery) note = donor ? 'ask the NGO for this code when you arrive' : 'show this when the food arrives';
+    code.textContent = `Code: ${row?.code ?? '----'} · ${note}`;
+    if (d.delivery) info.textContent = '🚚 Donor will deliver';
+    li.append(title, info, code);
+    // the person who travels gets the map
+    let target = null;
+    if (d.delivery) {
+      const to = document.createElement('p');
+      to.textContent = '🚚 Deliver to: ' + (row?.deliver_to ?? 'address not set');
+      li.append(to);
+      if (donor) target = row?.deliver_to;
+    } else if (!donor) target = d.place;
+    if (target) li.append(mapBox(target), fullMapButton(target));
+    $('mine').append(li);
+  }
+}
+
+// shows a small map inside the card
+function mapBox(place) {
+  const box = document.createElement('details');
+  const label = document.createElement('summary');
+  label.textContent = '🗺️ Show map';
+  box.append(label);
+  box.ontoggle = () => {
+    if (!box.open || box.querySelector('iframe')) return; // load only when opened
+    const map = document.createElement('iframe');
+    map.src = 'https://www.google.com/maps?output=embed&q=' + encodeURIComponent(place);
+    map.title = 'Map of ' + place;
+    box.append(map);
+  };
+  return box;
+}
+
+// full-screen map inside the app
+function fullMapButton(place) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = '🧭 View full map';
+  b.onclick = () => openTrip(place);
+  return b;
+}
+$('delivery').onchange = () => $('place').hidden = $('delivery').value === 'yes';
+document.querySelector('#app form').onreset = () => $('place').hidden = false;
+$('logout').onclick = async () => {
+  await db.auth.signOut();
+  location.reload();
+};
+
+// countdown on each card
+function tick() {
+  for (const el of document.querySelectorAll('[data-until]')) {
+    const mins = Math.ceil((new Date(el.dataset.until) - Date.now()) / 60000);
+    el.textContent = mins > 0 ? `⏳ ${Math.floor(mins / 60)} h ${mins % 60} min left` : 'Time is up';
+    el.parentElement.classList.toggle('urgent', mins <= 60);
+    const button = el.parentElement.querySelector('.claim');
+    if (button) button.disabled = mins <= 0;
+  }
+}
+setInterval(tick, 30000);
+async function claim(id) {
+  const { data: { user } } = await db.auth.getUser();
+  const { data, error } = await db.from('donations')
+    .update({ claimed_by: user.id }).eq('id', id).select();
+  say(error ? error.message : data.length ? 'Claimed. Go pick it up!' : 'Someone else got it first.');
+  load();
+}
+</script>
+<script src="live.js"></script>
+</body>
+</html>
