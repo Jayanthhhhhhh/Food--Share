@@ -1,3 +1,4 @@
+
 <!doctype html>
 <html lang="en">
 <head>
@@ -48,6 +49,7 @@ dialog[open]{display:flex;flex-direction:column}
 .leaflet-marker-icon span{display:block;font-size:34px;line-height:40px;text-align:center}
 .rider span{animation:hop .6s ease-in-out infinite alternate}
 @keyframes hop{to{transform:translateY(-8px)}}
+#count{font-weight:700;font-size:1.1rem}
 </style>
 </head>
 <body>
@@ -80,6 +82,7 @@ dialog[open]{display:flex;flex-direction:column}
   <label>Must be collected or delivered by <input id="time" type="datetime-local"></label>
   <button id="post" type="button">Post food</button>
 </form>
+  <p id="count"></p>
   <h2>Available now</h2>
   <ul id="list"></ul>
   <h2>Claimed food</h2>
@@ -161,6 +164,9 @@ $('post').onclick = async () => {
 
 async function load() {
   loadMine();
+  db.from('donations').select('id', { count: 'exact', head: true })
+    .not('collected_at', 'is', null)
+    .then(r => $('count').textContent = `🎉 Donations rescued: ${r.count ?? 0}`);
   const { data, error } = await db.from('donations').select()
     .is('claimed_by', null).gt('pickup_by', new Date().toISOString()).order('pickup_by');
   if (error) return say(error.message);
@@ -202,7 +208,7 @@ async function loadMine() {
     .or(`donor_id.eq.${user.id},claimed_by.eq.${user.id}`)
     .order('id', { ascending: false }).limit(10);
   if (error) return say(error.message);
-  $('mine').textContent = data.length ? '' : 'Nothing claimed yet.';
+  const cards = [];
   for (const d of data) {
     const li = document.createElement('li');
     const title = document.createElement('h3');
@@ -212,22 +218,40 @@ async function loadMine() {
     const code = document.createElement('p');
     const row = [].concat(d.pickup_codes)[0];
     const donor = d.donor_id === user.id;
-    let note = donor ? 'ask the collector for this code' : 'show this to the donor';
-    if (d.delivery) note = donor ? 'ask the NGO for this code when you arrive' : 'show this when the food arrives';
-    code.textContent = `Code: ${row?.code ?? '----'} · ${note}`;
+    let address = row?.deliver_to;
+    if (donor && d.delivery) address = (await db.rpc('delivery_address', { d_id: d.id })).data;
+    if (d.collected_at) code.textContent = '✅ Collected';
+    else if (donor) code.textContent = 'Ask the NGO for its 4-digit code at handover.';
+    else code.textContent = `Code: ${row?.code ?? '----'} · show this at handover`;
     if (d.delivery) info.textContent = '🚚 Donor will deliver';
     li.append(title, info, code);
+    if (donor && !d.collected_at) {
+      const input = document.createElement('input');
+      input.placeholder = "NGO's code";
+      input.inputMode = 'numeric';
+      input.maxLength = 4;
+      const ok = document.createElement('button');
+      ok.textContent = 'Confirm collected ✅';
+      ok.onclick = async () => {
+        const { data, error } = await db.rpc('confirm_pickup', { d_id: d.id, entered: input.value.trim() });
+        say(error ? error.message : data ? 'Handover confirmed!' : 'Wrong code, or no tries left (5 maximum).');
+        if (data) load();
+      };
+      li.append(input, ok);
+    }
     // the person who travels gets the map
     let target = null;
     if (d.delivery) {
       const to = document.createElement('p');
-      to.textContent = '🚚 Deliver to: ' + (row?.deliver_to ?? 'address not set');
+      to.textContent = '🚚 Deliver to: ' + (address ?? 'address not set').split(' @ ')[0];
       li.append(to);
-      if (donor) target = row?.deliver_to;
+      if (donor) target = address;
     } else if (!donor) target = d.place;
-    if (target) li.append(mapBox(target), fullMapButton(target));
-    $('mine').append(li);
+    if (target && !d.collected_at) li.append(mapBox(target), fullMapButton(target));
+    cards.push(li);
   }
+  $('mine').replaceChildren(...cards);
+  if (!cards.length) $('mine').textContent = 'Nothing claimed yet.';
 }
 
 // shows a small map inside the card
