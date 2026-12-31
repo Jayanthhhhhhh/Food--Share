@@ -70,7 +70,8 @@ dialog[open]{display:flex;flex-direction:column}
 <form onsubmit="return false">
   <select id="delivery" aria-label="Pickup or delivery"><option value="">NGO picks up</option><option value="yes">I can deliver</option></select>
   <input id="food" placeholder="Food, e.g. 20 plates of rice">
-  <input id="place" placeholder="Pickup place">
+  <input id="place" placeholder="Pickup place" maxlength="100">
+  <button id="locate" type="button">📍 Use my current location</button>
   <label>Cooked at <input id="cooked" type="datetime-local"></label>
   <select id="diet" aria-label="Veg or non-veg"><option value="">Veg or non-veg?</option><option>Veg</option><option>Non-veg</option></select>
   <label>Food photo (optional) <input id="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
@@ -253,8 +254,18 @@ function fullMapButton(place) {
   b.onclick = () => openTrip(place);
   return b;
 }
-$('delivery').onchange = () => $('place').hidden = $('delivery').value === 'yes';
-document.querySelector('#app form').onreset = () => $('place').hidden = false;
+$('delivery').onchange = () => $('place').hidden = $('locate').hidden = $('delivery').value === 'yes';
+// adds exact coordinates after the place name
+$('locate').onclick = () => {
+  if (!navigator.geolocation) return say('Location is not available in this browser.');
+  say('Finding your location...');
+  navigator.geolocation.getCurrentPosition(pos => {
+    const name = $('place').value.split('@')[0].trim().slice(0, 70) || 'Pickup spot';
+    $('place').value = `${name} @ ${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`;
+    say(`Location added (accurate to about ${Math.round(pos.coords.accuracy)} m).`);
+  }, () => say('Allow location access and try again.'), { enableHighAccuracy: true, timeout: 15000 });
+};
+document.querySelector('#app form').onreset = () => $('place').hidden = $('locate').hidden = false;
 $('logout').onclick = async () => {
   await db.auth.signOut();
   location.reload();
