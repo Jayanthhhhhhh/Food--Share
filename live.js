@@ -37,14 +37,31 @@ const here = () => new Promise((ok, no) => navigator.geolocation.getCurrentPosit
   ok, () => no(new Error('Allow location access and try again.')),
   { enableHighAccuracy: true, timeout: 15000 }));
 
-// uses coordinates if the address contains them, otherwise searches by name
+// finds the typed place: coordinates, then two searches, then a simpler address
+let matched = '';
 async function locate(place) {
+  matched = '';
   const xy = place.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
   if (xy) return L.latLng(+xy[1], +xy[2]);
-  const found = await getJson('https://nominatim.openstreetmap.org/search?format=json&limit=1&q='
-    + encodeURIComponent(place));
-  if (!found.length) throw new Error('Could not find that address. Add coordinates after the name.');
-  return L.latLng(+found[0].lat, +found[0].lon);
+  const parts = place.split(',').map(x => x.trim()).filter(Boolean);
+  for (let i = 0; i < parts.length; i++) {
+    let text = parts.slice(i).join(', ');
+    if (/^(bangalore|bengaluru|karnataka|india)\b/i.test(text)) break; // too broad to be useful
+    if (!/bangalore|bengaluru/i.test(text)) text += ', Bengaluru'; // our demo city
+    const q = encodeURIComponent(text);
+    const a = await getJson('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=in&q=' + q);
+    if (a.length) {
+      matched = a[0].display_name;
+      return L.latLng(+a[0].lat, +a[0].lon);
+    }
+    const b = await getJson('https://photon.komoot.io/api/?limit=1&lat=12.97&lon=77.59&q=' + q);
+    const hit = b.features?.[0];
+    if (hit && hit.properties.countrycode === 'IN') {
+      matched = [hit.properties.name, hit.properties.district, hit.properties.city].filter(Boolean).join(', ');
+      return L.latLng(hit.geometry.coordinates[1], hit.geometry.coordinates[0]);
+    }
+  }
+  throw new Error('Could not find that place. Add the area name, like "Name, Indiranagar".');
 }
 
 async function startTrip() {
@@ -75,7 +92,7 @@ async function startTrip() {
       points.forEach((p, i) => { if (now.distanceTo(p) < now.distanceTo(points[near])) near = i; });
       let left = 0;
       for (let i = near + 1; i < points.length; i++) left += points[i - 1].distanceTo(points[i]);
-      $('routeMsg').textContent = `Covered ${(covered / 1000).toFixed(2)} km · ${(left / 1000).toFixed(2)} km to go`;
+      $('routeMsg').textContent = `Covered ${(covered / 1000).toFixed(2)} km · ${(left / 1000).toFixed(2)} km to go` + (matched ? ` · Matched: ${matched.split(',').slice(0, 3).join(',')}` : '');
     };
     update(start);
     watch = navigator.geolocation.watchPosition(p => {
