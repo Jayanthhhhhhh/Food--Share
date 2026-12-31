@@ -1,4 +1,3 @@
-
 <!doctype html>
 <html lang="en">
 <head>
@@ -6,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Food share</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:wght@700&family=Plus+Jakarta+Sans:wght@400;700&display=swap">
 <style>
 :root{color-scheme:light}
 *{box-sizing:border-box}
@@ -50,6 +50,36 @@ dialog[open]{display:flex;flex-direction:column}
 .rider span{animation:hop .6s ease-in-out infinite alternate}
 @keyframes hop{to{transform:translateY(-8px)}}
 #count{font-weight:700;font-size:1.1rem}
+/* showcase theme */
+body{font-family:'Plus Jakarta Sans',system-ui,sans-serif;background:radial-gradient(circle at 0 40%,#ffd8a8 0,transparent 40%),radial-gradient(circle at 100% 80%,#ffc9de 0,transparent 40%),#fff8ef;background-attachment:fixed;min-height:100vh}
+header{position:relative;overflow:hidden;padding:56px 16px 88px;background:linear-gradient(120deg,#3b0d4f,#c2255c,#ff7a1a,#c2255c,#3b0d4f);background-size:300% 100%;animation:flow 14s ease infinite alternate;border-radius:0 0 40px 40px}
+header h1,header p{font-family:'Fraunces',Georgia,serif}
+header h1{font-size:clamp(2.8rem,10vw,4.6rem);text-shadow:0 6px 24px #0005;animation:rise .8s both}
+header p{font-size:1.15rem;animation:rise .8s .2s both}
+header::after{content:"🍛 🥗 🍞 🍲 🥘 🍎";display:block;margin-top:14px;font-size:1.8rem;letter-spacing:10px;animation:bob 2s ease-in-out infinite alternate}
+h2{font-family:'Fraunces',Georgia,serif;font-size:1.8rem}
+#auth,#app form{background:#ffffffe6;border:1px solid #fff;border-radius:26px;box-shadow:0 20px 50px #c2255c2e;animation:rise .6s both}
+input:focus,select:focus{border-color:#c2255c;outline:3px solid #c2255c33}
+button:not(#logout):not(#signup):not(#closeMap):not(#cancel):not(#start){background:linear-gradient(90deg,#e8590c,#c2255c);border:0}
+button{transition:transform .2s,box-shadow .2s}
+button:hover:not(:disabled){transform:translateY(-2px);box-shadow:0 8px 20px #c2255c44}
+ul li{border-radius:22px;box-shadow:0 14px 34px #7a2e0e1f;animation:rise .5s both;transition:transform .25s,box-shadow .25s}
+ul li:hover{transform:translateY(-5px);box-shadow:0 22px 44px #c2255c33}
+ul li:nth-child(2){animation-delay:.1s}
+ul li:nth-child(3){animation-delay:.2s}
+li h3{font-family:'Fraunces',Georgia,serif;font-size:1.45rem}
+li.urgent{animation:glow 1.4s ease-in-out infinite alternate}
+#count{display:inline-block;background:#2b8a3e;color:#fff;padding:10px 20px;border-radius:99px;box-shadow:0 8px 22px #2b8a3e55}
+.steps{display:flex;gap:6px;margin:10px 0}
+.steps span{flex:1;text-align:center;font-size:.8rem;font-weight:700;padding-top:8px;border-top:6px solid #eadfd3;color:#8a7a6c}
+.steps span.on{border-color:#2b8a3e;color:#2b8a3e}
+#msg:not(:empty){position:fixed;left:50%;bottom:20px;transform:translateX(-50%);width:min(92%,520px);margin:0;z-index:5;text-align:center;background:#2b2118;color:#fff;border-radius:99px;box-shadow:0 10px 30px #0005}
+.bit{position:fixed;top:-30px;font-size:24px;pointer-events:none;z-index:6}
+@keyframes flow{to{background-position:100% 0}}
+@keyframes rise{from{opacity:0;transform:translateY(26px)}}
+@keyframes bob{to{transform:translateY(-8px)}}
+@keyframes glow{to{box-shadow:0 0 34px #e0313188}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
@@ -103,7 +133,26 @@ dialog[open]{display:flex;flex-direction:column}
 <script>
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
-const say = text => $('msg').textContent = text;
+let msgTimer;
+const say = text => {
+  $('msg').textContent = text;
+  clearTimeout(msgTimer);
+  msgTimer = setTimeout(() => $('msg').textContent = '', 5000);
+  if (/^(Posted|Claimed\.|Handover confirmed)/.test(text)) celebrate();
+};
+// confetti made of food and sparkles
+function celebrate() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (let i = 0; i < 40; i++) {
+    const bit = document.createElement('span');
+    bit.className = 'bit';
+    bit.textContent = ['🎉', '✨', '🍛', '🥗', '💚'][i % 5];
+    bit.style.left = Math.random() * 100 + 'vw';
+    document.body.append(bit);
+    bit.animate([{ transform: 'none' }, { transform: `translateY(110vh) rotate(${Math.random() * 720}deg)` }],
+      { duration: 1800 + Math.random() * 1400, easing: 'ease-in' }).onfinish = () => bit.remove();
+  }
+}
 let role = null;
 let home = null; // registered address from Supabase
 
@@ -224,7 +273,15 @@ async function loadMine() {
     else if (donor) code.textContent = 'Ask the NGO for its 4-digit code at handover.';
     else code.textContent = `Code: ${row?.code ?? '----'} · show this at handover`;
     if (d.delivery) info.textContent = '🚚 Donor will deliver';
-    li.append(title, info, code);
+    const steps = document.createElement('div');
+    steps.className = 'steps';
+    ['Posted', 'Claimed', 'Collected'].forEach((name, i) => {
+      const step = document.createElement('span');
+      step.textContent = name;
+      if (i < 2 || d.collected_at) step.className = 'on';
+      steps.append(step);
+    });
+    li.append(title, steps, info, code);
     if (donor && !d.collected_at) {
       const input = document.createElement('input');
       input.placeholder = "NGO's code";
