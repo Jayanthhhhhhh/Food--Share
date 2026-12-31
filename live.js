@@ -1,5 +1,4 @@
 // live trip map: uses $, role, Leaflet
-// live trip map: uses $, role, Leaflet
 let map, layer, rider, watch = null, trip = 0;
 const GREEN = '#2b8a3e';
 
@@ -81,8 +80,9 @@ async function startTrip() {
 
     const points = data.routes[0].geometry.coordinates.map(c => L.latLng(c[1], c[0]));
     const line = L.polyline(points, { color: GREEN, weight: 6 }).addTo(layer);
-    L.marker(end, { icon: emoji('🏁') }).addTo(layer);
-    rider = L.marker(start, { icon: riderIcon(role === 'donor') }).addTo(layer);
+    L.marker(end, { icon: emoji('🏁') }).bindTooltip(role === 'donor' ? 'Drop-off' : 'Pickup', { permanent: true, direction: 'top', offset: [0, -34] }).addTo(layer);
+    rider = L.marker(start, { icon: riderIcon(role === 'donor') })
+      .bindTooltip('You', { permanent: true, direction: 'bottom', offset: [0, 10] }).addTo(layer);
     map.fitBounds(line.getBounds(), { padding: [40, 40] });
 
     let last = start, covered = 0;
