@@ -1,4 +1,5 @@
 // live trip map: uses $, role, Leaflet
+// live trip map: uses $, role, Leaflet
 let map, layer, rider, watch = null, trip = 0;
 const GREEN = '#2b8a3e';
 
