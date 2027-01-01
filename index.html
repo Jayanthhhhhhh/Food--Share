@@ -120,8 +120,10 @@ h2{display:table;background:#fffffff0;padding:4px 18px;border-radius:99px}
   <p id="count"></p>
   <h2>Available now</h2>
   <ul id="list"></ul>
-  <h2>Claimed food</h2>
-  <ul id="mine"></ul>
+  <h2>Ongoing requests</h2>
+  <ul id="ongoing"></ul>
+  <h2>Donations rescued</h2>
+  <ul id="rescued"></ul>
 </div>
 </main>
 <dialog id="mapView" aria-labelledby="mapTitle">
@@ -223,16 +225,16 @@ async function cleanUp() {
   const { data: { user } } = await db.auth.getUser();
   const cutoff = new Date(Date.now() - 24 * 3600000).toISOString();
   const { data, error } = await db.from('donations')
-    .select('id, photo_path, claimed_by')
+    .select('id, photo_path, claimed_by, missed_at')
     .eq('donor_id', user.id)
-    .or(`collected_at.not.is.null,and(claimed_by.is.null,pickup_by.lt."${cutoff}")`);
+    .or(`collected_at.not.is.null,missed_at.not.is.null,and(claimed_by.is.null,pickup_by.lt."${cutoff}")`);
   if (error) return console.error(error);
   const photos = data.map(d => d.photo_path).filter(Boolean);
   if (photos.length) {
     const removed = await db.storage.from('food-photos').remove(photos);
     if (removed.error) return console.error(removed.error); // keep rows so it can retry
   }
-  const expired = data.filter(d => !d.claimed_by).map(d => d.id);
+  const expired = data.filter(d => !d.claimed_by || d.missed_at).map(d => d.id);
   if (expired.length) await db.from('donations').delete().in('id', expired);
 }
 
@@ -279,8 +281,9 @@ async function loadMine() {
   const { data: { user } } = await db.auth.getUser();
   const { data, error } = await db.from('donations').select('*, pickup_codes(code, deliver_to)')
     .not('claimed_by', 'is', null)
+    .is('missed_at', null)
     .or(`donor_id.eq.${user.id},claimed_by.eq.${user.id}`)
-    .order('id', { ascending: false }).limit(10);
+    .order('id', { ascending: false }).limit(30);
   if (error) return say(error.message);
   const cards = [];
   for (const d of data) {
@@ -330,10 +333,14 @@ async function loadMine() {
       if (donor) target = address;
     } else if (!donor) target = d.place;
     if (target && !d.collected_at) li.append(mapBox(target), fullMapButton(target));
+    li.dataset.done = d.collected_at ? 'yes' : 'no';
     cards.push(li);
   }
-  $('mine').replaceChildren(...cards);
-  if (!cards.length) $('mine').textContent = 'Nothing claimed yet.';
+  for (const [id, done, empty] of [['ongoing', 'no', 'No ongoing requests.'], ['rescued', 'yes', 'Nothing rescued yet.']]) {
+    const group = cards.filter(c => c.dataset.done === done);
+    $(id).replaceChildren(...group);
+    if (!group.length) $(id).textContent = empty;
+  }
 }
 
 // shows a small map inside the card
