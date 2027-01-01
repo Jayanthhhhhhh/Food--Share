@@ -424,6 +424,7 @@ async function claim(id) {
 <script>
 // section titles and tap-to-choose tiles (the hidden selects still hold the values)
 (() => {
+  if (document.querySelector('.sec')) return; // build the steps only once
   const heading = (before, n, text) => {
     const h = document.createElement('div');
     h.className = 'sec';
