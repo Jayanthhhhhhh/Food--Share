@@ -175,6 +175,7 @@ $('login').onclick = async () => {
   const { data: me } = await db.from('profiles').select('role, address').maybeSingle();
   role = me?.role;
   home = me?.address;
+  if (role === 'donor') await cleanUp();
   document.querySelector('#app form').hidden = role !== 'donor';
   if (!role) say('Your account is waiting for approval.');
   document.querySelector('main').style.marginTop = '20px';
@@ -216,6 +217,24 @@ $('post').onclick = async () => {
   if (!error) document.querySelector('#app form').reset();
   load();
 };
+
+// remove photos that are no longer needed, and old unclaimed posts
+async function cleanUp() {
+  const { data: { user } } = await db.auth.getUser();
+  const cutoff = new Date(Date.now() - 24 * 3600000).toISOString();
+  const { data, error } = await db.from('donations')
+    .select('id, photo_path, claimed_by')
+    .eq('donor_id', user.id)
+    .or(`collected_at.not.is.null,and(claimed_by.is.null,pickup_by.lt."${cutoff}")`);
+  if (error) return console.error(error);
+  const photos = data.map(d => d.photo_path).filter(Boolean);
+  if (photos.length) {
+    const removed = await db.storage.from('food-photos').remove(photos);
+    if (removed.error) return console.error(removed.error); // keep rows so it can retry
+  }
+  const expired = data.filter(d => !d.claimed_by).map(d => d.id);
+  if (expired.length) await db.from('donations').delete().in('id', expired);
+}
 
 async function load() {
   loadMine();
