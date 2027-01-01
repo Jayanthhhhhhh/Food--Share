@@ -126,12 +126,12 @@ h2{display:table;background:#fffffff0;padding:4px 18px;border-radius:99px}
   <input id="food" placeholder="Food, e.g. 20 plates of rice">
   <input id="place" placeholder="Pickup place" maxlength="100">
   <button id="locate" type="button">📍 Use my current location</button>
-  <label>Cooked at <input id="cooked" type="datetime-local"></label>
+  <label>Cooked at <input id="cooked" type="time"></label>
   <select id="diet" aria-label="Veg or non-veg"><option value="">Veg or non-veg?</option><option>Veg</option><option>Non-veg</option></select>
   <label>Food photo (optional) <input id="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
   <input id="allergens" placeholder="Allergens, e.g. nuts, milk (or none)">
   <label class="check"><input id="fresh" type="checkbox"> I confirm this food is fresh and stored safely</label>
-  <label>Must be collected or delivered by <input id="time" type="datetime-local"></label>
+  <label>Must be collected or delivered by <input id="time" type="time"></label>
   <button id="post" type="button">Post food</button>
 </form>
   <p id="count"></p>
@@ -206,7 +206,16 @@ $('post').onclick = async () => {
   if (!$('time').value || !$('cooked').value || !$('diet').value) return say('Fill in cooked time, veg or non-veg and pickup time.');
   if ($('delivery').value !== 'yes' && $('place').value.trim().length < 2) return say('Add the pickup place.');
   if (!$('fresh').checked) return say('Please confirm the food is fresh.');
-  const cooked = new Date($('cooked').value), until = new Date($('time').value);
+  // only times are typed: the dates are worked out here
+  const at = (value, day) => {
+    const date = new Date(day);
+    date.setHours(...value.split(':').map(Number), 0, 0);
+    return date;
+  };
+  const cooked = at($('cooked').value, Date.now());
+  if (cooked > Date.now()) cooked.setDate(cooked.getDate() - 1); // cooked before midnight
+  const until = at($('time').value, cooked);
+  if (until <= cooked) until.setDate(until.getDate() + 1); // pickup after midnight
   if (cooked > Date.now()) return say('Cooked time cannot be in the future.');
   if (until <= Date.now()) return say('Pickup time must be in the future.');
   if (until - cooked > 4 * 3600000) return say('Pickup must be within 4 hours of cooking.');
@@ -350,6 +359,19 @@ async function loadMine() {
       if (donor) target = address;
     } else if (!donor) target = d.place;
     if (target && !d.collected_at) li.append(mapBox(target), fullMapButton(target));
+    const when = value => value
+      ? new Date(value).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+      : 'not recorded';
+    const history = document.createElement('p');
+    history.textContent = `🗓️ Claimed: ${when(d.claimed_at)}`;
+    if (d.collected_at) {
+      history.textContent += ` · Collected: ${when(d.collected_at)}`;
+      if (d.claimed_at) {
+        const mins = Math.max(1, Math.round((new Date(d.collected_at) - new Date(d.claimed_at)) / 60000));
+        history.textContent += ` · Took ${mins < 60 ? mins + ' min' : Math.floor(mins / 60) + ' h ' + (mins % 60) + ' min'}`;
+      }
+    }
+    li.append(history);
     li.dataset.done = d.collected_at ? 'yes' : 'no';
     cards.push(li);
   }
