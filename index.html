@@ -455,5 +455,57 @@ async function claim(id) {
   heading($('cooked').closest('label'), 3, 'Keep it safe');
 })();
 </script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:wght@400;700&display=swap">
+<style id="deco-style">
+input,select,textarea,input::placeholder{font-family:'Libre Baskerville',Baskerville,'Times New Roman',serif!important}
+body.in{background:linear-gradient(135deg,#2b0a3d,#7a1650 45%,#e8590c);background-attachment:fixed}
+main{position:relative;z-index:1}
+#deco{display:none;position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:0}
+@media(min-width:1000px){body.in #deco{display:block}}
+.dish{position:absolute;display:grid;place-items:center;width:var(--s);height:var(--s);border-radius:50%;animation:drift 6s ease-in-out infinite alternate}
+.dish::before{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(#ffd43b,#ff7a1a,#f06595,#ffd43b);animation:spin 5s linear infinite;box-shadow:0 0 45px #ffb347aa}
+.dish::after{content:"";position:absolute;inset:9px;border-radius:50%;background:radial-gradient(#fff 60%,#ffe8cc)}
+.dish span{position:relative;z-index:1;font-size:calc(var(--s)*.5);animation:beat 2.4s ease-in-out infinite}
+.dish i{position:absolute;z-index:2;top:-6px;width:8px;height:34px;border-radius:8px;background:#fff;filter:blur(5px);opacity:0;animation:steam 2.6s ease-out infinite}
+.heart{position:absolute;bottom:-40px;font-size:26px;animation:up 9s linear infinite}
+.quote{position:absolute;width:190px;padding:14px;border-radius:18px;background:#ffffffee;color:#7a1650;text-align:center;font:700 1rem 'Libre Baskerville',serif;box-shadow:0 12px 30px #0005;animation:peek 12s ease-in-out infinite both}
+.ride{position:absolute;bottom:6px;font-size:52px;white-space:nowrap;animation:ride 14s linear infinite}
+.ride b{display:inline-block;transform:scaleX(-1)}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes drift{to{transform:translateY(-26px) rotate(6deg)}}
+@keyframes beat{50%{transform:scale(1.18)}}
+@keyframes steam{30%{opacity:.9}100%{opacity:0;transform:translate(10px,-55px) scaleY(1.5)}}
+@keyframes up{10%{opacity:1}100%{opacity:0;transform:translate(30px,-105vh) scale(1.5)}}
+@keyframes peek{0%,100%{opacity:0;transform:scale(.7)}12%,70%{opacity:1;transform:none}85%{opacity:0}}
+@keyframes ride{from{left:-120px}to{left:100%}}
+@media(prefers-reduced-motion:reduce){#deco *{animation:none!important}.heart,.ride{display:none}}
+</style>
+<script>
+// food-themed side animations, shown after login on wide screens
+(() => {
+  if (document.getElementById('deco')) return;
+  const deco = document.createElement('div');
+  deco.id = 'deco';
+  deco.setAttribute('aria-hidden', 'true');
+  const add = (cls, style, html) => {
+    const el = document.createElement('div');
+    el.className = cls;
+    el.style.cssText = style;
+    el.innerHTML = html;
+    deco.append(el);
+  };
+  const dishes = [['🍛', 'left:4%;top:8%', 150], ['🍱', 'left:11%;top:46%', 105], ['🍲', 'left:3%;top:72%', 130],
+    ['🥘', 'right:4%;top:12%', 140], ['🍜', 'right:12%;top:48%', 105], ['🫓', 'right:3%;top:73%', 125]];
+  dishes.forEach(([food, pos, size], i) => add('dish', `${pos};--s:${size}px;animation-delay:-${i}s`,
+    `<i style="left:38%"></i><i style="left:58%;animation-delay:1.1s"></i><span>${food}</span>`));
+  ['❤️', '🧡', '💛', '💚', '❤️', '🧡', '💛', '💚'].forEach((h, i) =>
+    add('heart', `${i % 2 ? 'right' : 'left'}:${3 + i * 2}%;animation-delay:-${i * 1.2}s`, h));
+  [['One plate can change someone’s evening', 'left:3%;top:30%'], ['Extra food? Someone is waiting', 'right:3%;top:31%'],
+    ['Share today. Make someone smile', 'left:4%;top:60%']]
+    .forEach(([text, pos], i) => add('quote', `${pos};animation-delay:${i * 4}s`, text));
+  add('ride', '', '<b>🛵</b>🍱💨');
+  document.body.prepend(deco);
+})();
+</script>
 </body>
 </html>
